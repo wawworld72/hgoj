@@ -1,6 +1,36 @@
-version: "3.9"
-
 services:
+
+  # ── 앱 (프로덕션 빌드) ────────────────────────────────
+  web:
+    build:
+      context: ./web
+      dockerfile: Dockerfile
+    restart: unless-stopped
+    ports:
+      - "3000:3000"
+    env_file:
+      - ./web/.env
+    depends_on:
+      postgres:
+        condition: service_healthy
+    # 첫 실행 시 마이그레이션 자동 적용
+    command: >
+      sh -c "npx prisma migrate deploy && node server.js"
+
+  # ── 앱 DB 마이그레이션만 (CI/배포 시 사용) ────────────
+  migrate:
+    build:
+      context: ./web
+      dockerfile: Dockerfile
+    env_file:
+      - ./web/.env
+    command: npx prisma migrate deploy
+    depends_on:
+      postgres:
+        condition: service_healthy
+    profiles: [migrate]
+
+  # ── PostgreSQL (앱 DB) ────────────────────────────────
   postgres:
     image: postgres:16-alpine
     restart: unless-stopped
@@ -18,7 +48,7 @@ services:
       timeout: 5s
       retries: 10
 
-  # Judge0 — self-hosted code execution engine
+  # ── Judge0 (채점 엔진) ────────────────────────────────
   judge0-server:
     image: judge0/judge0:1.13.1
     restart: unless-stopped
