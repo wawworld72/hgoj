@@ -1,0 +1,185 @@
+// This is your Prisma schema file,
+// learn more about it in the docs: https://pris.ly/d/prisma-schema
+
+// Get a free hosted Postgres database in seconds: `npx create-db`
+
+generator client {
+  provider = "prisma-client-js"
+  output   = "../src/generated/prisma"
+}
+
+datasource db {
+  provider = "postgresql"
+}
+
+// ── NextAuth required tables ──────────────────────────────────────
+model Account {
+  id                String  @id @default(cuid())
+  userId            String
+  type              String
+  provider          String
+  providerAccountId String
+  refresh_token     String? @db.Text
+  access_token      String? @db.Text
+  expires_at        Int?
+  token_type        String?
+  scope             String?
+  id_token          String? @db.Text
+  session_state     String?
+
+  user User @relation(fields: [userId], references: [id], onDelete: Cascade)
+
+  @@unique([provider, providerAccountId])
+}
+
+model Session {
+  id           String   @id @default(cuid())
+  sessionToken String   @unique
+  userId       String
+  expires      DateTime
+  user         User     @relation(fields: [userId], references: [id], onDelete: Cascade)
+}
+
+model VerificationToken {
+  identifier String
+  token      String   @unique
+  expires    DateTime
+
+  @@unique([identifier, token])
+}
+
+// ── Application models ────────────────────────────────────────────
+model User {
+  id            String    @id @default(cuid())
+  name          String?
+  email         String?   @unique
+  emailVerified DateTime?
+  image         String?
+  role          Role      @default(STUDENT)
+  googleId      String?   @unique
+  createdAt     DateTime  @default(now())
+
+  accounts    Account[]
+  sessions    Session[]
+  problems    Problem[]
+  submissions Submission[]
+  assignments Assignment[] @relation("AssignmentCreator")
+  gradeSyncs  GradeSync[]
+}
+
+enum Role {
+  STUDENT
+  TEACHER
+  ADMIN
+}
+
+model Problem {
+  id            String   @id @default(cuid())
+  title         String
+  slug          String   @unique
+  descriptionMd String   @db.Text
+  constraints   String?  @db.Text
+  exampleInput  String?  @db.Text
+  exampleOutput String?  @db.Text
+  timeLimitMs   Int      @default(2000)
+  memoryLimitMb Int      @default(256)
+  difficulty    String   @default("medium")
+  isPublished   Boolean  @default(false)
+  authorId      String
+  createdAt     DateTime @default(now())
+  updatedAt     DateTime @updatedAt
+
+  author      User         @relation(fields: [authorId], references: [id])
+  testCases   TestCase[]
+  submissions Submission[]
+  assignments Assignment[]
+}
+
+model TestCase {
+  id             String  @id @default(cuid())
+  problemId      String
+  input          String  @db.Text
+  expectedOutput String  @db.Text
+  isSample       Boolean @default(false)
+  weight         Int     @default(1)
+  ordinal        Int     @default(0)
+
+  problem Problem @relation(fields: [problemId], references: [id], onDelete: Cascade)
+}
+
+model Assignment {
+  id           String    @id @default(cuid())
+  problemId    String
+  courseId     String
+  courseworkId String?
+  courseName   String
+  dueAt        DateTime?
+  maxScore     Int       @default(100)
+  partialCredit Boolean  @default(false)
+  createdById  String
+  createdAt    DateTime  @default(now())
+
+  problem     Problem      @relation(fields: [problemId], references: [id])
+  createdBy   User         @relation("AssignmentCreator", fields: [createdById], references: [id])
+  submissions Submission[]
+  gradeSyncs  GradeSync[]
+}
+
+model Submission {
+  id            String           @id @default(cuid())
+  problemId     String
+  assignmentId  String?
+  userId        String
+  language      Language
+  sourceCode    String           @db.Text
+  status        SubmissionStatus @default(QUEUED)
+  judge0Token   String?
+  verdictDetail Json?
+  score         Float            @default(0)
+  passedCases   Int              @default(0)
+  totalCases    Int              @default(0)
+  compileOutput String?          @db.Text
+  createdAt     DateTime         @default(now())
+  judgedAt      DateTime?
+
+  problem    Problem     @relation(fields: [problemId], references: [id])
+  user       User        @relation(fields: [userId], references: [id])
+  assignment Assignment? @relation(fields: [assignmentId], references: [id])
+  gradeSyncs GradeSync[]
+}
+
+enum Language {
+  PYTHON3
+  CPP17
+  JAVA17
+  JAVASCRIPT
+}
+
+enum SubmissionStatus {
+  QUEUED
+  RUNNING
+  ACCEPTED
+  WRONG_ANSWER
+  TIME_LIMIT_EXCEEDED
+  MEMORY_LIMIT_EXCEEDED
+  RUNTIME_ERROR
+  COMPILE_ERROR
+}
+
+model GradeSync {
+  id                String    @id @default(cuid())
+  submissionId      String
+  assignmentId      String
+  userId            String
+  status            String    @default("pending")
+  classroomResponse Json?
+  retries           Int       @default(0)
+  lastAttemptAt     DateTime?
+  createdAt         DateTime  @default(now())
+
+  submission Submission @relation(fields: [submissionId], references: [id])
+  assignment Assignment @relation(fields: [assignmentId], references: [id])
+  user       User       @relation(fields: [userId], references: [id])
+
+  @@unique([submissionId, assignmentId])
+}

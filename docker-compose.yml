@@ -1,0 +1,79 @@
+version: "3.9"
+
+services:
+  postgres:
+    image: postgres:16-alpine
+    restart: unless-stopped
+    environment:
+      POSTGRES_USER: hgoj
+      POSTGRES_PASSWORD: hgoj
+      POSTGRES_DB: hgoj
+    ports:
+      - "5432:5432"
+    volumes:
+      - postgres_data:/var/lib/postgresql/data
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U hgoj"]
+      interval: 5s
+      timeout: 5s
+      retries: 10
+
+  # Judge0 — self-hosted code execution engine
+  judge0-server:
+    image: judge0/judge0:1.13.1
+    restart: unless-stopped
+    ports:
+      - "2358:2358"
+    volumes:
+      - ./infra/judge0.conf:/judge0.conf:ro
+    privileged: true
+    environment:
+      REDIS_URL: "redis://judge0-redis:6379"
+      POSTGRES_HOST: judge0-postgres
+      POSTGRES_DB: judge0
+      POSTGRES_USER: judge0
+      POSTGRES_PASSWORD: judge0
+    depends_on:
+      judge0-postgres:
+        condition: service_healthy
+      judge0-redis:
+        condition: service_started
+
+  judge0-workers:
+    image: judge0/judge0:1.13.1
+    restart: unless-stopped
+    command: ["./scripts/workers"]
+    privileged: true
+    volumes:
+      - ./infra/judge0.conf:/judge0.conf:ro
+    environment:
+      REDIS_URL: "redis://judge0-redis:6379"
+      POSTGRES_HOST: judge0-postgres
+      POSTGRES_DB: judge0
+      POSTGRES_USER: judge0
+      POSTGRES_PASSWORD: judge0
+    depends_on:
+      - judge0-server
+
+  judge0-postgres:
+    image: postgres:13-alpine
+    restart: unless-stopped
+    environment:
+      POSTGRES_DB: judge0
+      POSTGRES_USER: judge0
+      POSTGRES_PASSWORD: judge0
+    volumes:
+      - judge0_postgres_data:/var/lib/postgresql/data
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U judge0"]
+      interval: 5s
+      timeout: 5s
+      retries: 10
+
+  judge0-redis:
+    image: redis:7-alpine
+    restart: unless-stopped
+
+volumes:
+  postgres_data:
+  judge0_postgres_data:
